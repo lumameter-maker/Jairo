@@ -1,0 +1,166 @@
+import React, { useState, useEffect } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { Button } from "@/components/ui/button";
+import { Eye, Users, ScrollText, ChevronRight, Play } from 'lucide-react';
+import OnboardingSlide from '@/components/onboarding/OnboardingSlide';
+import OnboardingDots from '@/components/onboarding/OnboardingDots';
+import { base44 } from '@/api/base44Client';
+import { createPageUrl } from '@/utils';
+
+const slides = [
+  {
+    icon: Eye,
+    title: "De Zwarte Hand",
+    subtitle: "Trust no one. The enemy is among us.",
+    content: (
+      <div className="space-y-4">
+        <p>
+          Welkom bij <span className="text-amber-500 font-semibold">De Zwarte Hand</span>, 
+          een spel van geheimen, verraad en politieke intriges.
+        </p>
+        <p>
+          In dit spel bevind je je in een wereld waar niemand te vertrouwen is. 
+          Collaborateurs hebben zich geïnfiltreerd in de regering en proberen 
+          de macht over te nemen.
+        </p>
+        <p className="text-amber-500/70 italic">
+          Kun jij de vijand ontmaskeren voordat het te laat is?
+        </p>
+      </div>
+    )
+  },
+  {
+    icon: Users,
+    title: "De Rollen",
+    subtitle: "Ken je bondgenoten... en je vijanden",
+    content: (
+      <div className="space-y-6">
+        <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4">
+          <h3 className="text-blue-400 font-bold mb-2">Liberalen</h3>
+          <p className="text-sm">
+            De meerderheid. Zij moeten samenwerken om de democratie te beschermen 
+            en 5 liberale wetten aan te nemen.
+          </p>
+        </div>
+        
+        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
+          <h3 className="text-red-400 font-bold mb-2">Collaborateurs</h3>
+          <p className="text-sm">
+            De samenzweerders. Zij kennen elkaar en proberen 6 collaborateurwetten 
+            aan te nemen of de Tiran aan de macht te brengen.
+          </p>
+        </div>
+        
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
+          <h3 className="text-amber-400 font-bold mb-2">De Tiran</h3>
+          <p className="text-sm">
+            De leider van de Collaborateurs, maar kent zijn eigen team niet. 
+            Als hij kanselier wordt na 3 collaborateurwetten, winnen de Collaborateurs direct.
+          </p>
+        </div>
+      </div>
+    )
+  },
+  {
+    icon: ScrollText,
+    title: "Spelregels",
+    subtitle: "Hoe te overwinnen",
+    content: (
+      <div className="space-y-4 text-left">
+        <div className="space-y-2">
+          <h4 className="text-amber-500 font-semibold">Elke ronde:</h4>
+          <ol className="list-decimal list-inside space-y-1 text-sm">
+            <li>De President nomineert een Kanselier</li>
+            <li>Iedereen stemt JA of NEE</li>
+            <li>Bij meerderheid: President krijgt 3 wetten</li>
+            <li>President kiest 2, Kanselier kiest 1</li>
+            <li>De gekozen wet wordt aangenomen</li>
+          </ol>
+        </div>
+        
+        <div className="space-y-2">
+          <h4 className="text-blue-400 font-semibold">Liberalen winnen:</h4>
+          <ul className="list-disc list-inside text-sm space-y-1">
+            <li>5 liberale wetten aannemen</li>
+            <li>De Tiran executeren</li>
+          </ul>
+        </div>
+        
+        <div className="space-y-2">
+          <h4 className="text-red-400 font-semibold">Collaborateurs winnen:</h4>
+          <ul className="list-disc list-inside text-sm space-y-1">
+            <li>6 collaborateurwetten aannemen</li>
+            <li>Tiran als Kanselier na 3+ collaborateurwetten</li>
+          </ul>
+        </div>
+      </div>
+    )
+  }
+];
+
+export default function Onboarding() {
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [isCompleting, setIsCompleting] = useState(false);
+
+  const handleNext = () => {
+    if (currentSlide < slides.length - 1) {
+      setCurrentSlide(prev => prev + 1);
+    }
+  };
+
+  const handleStart = async () => {
+    setIsCompleting(true);
+    localStorage.setItem('onboarding_completed', 'true');
+    window.location.href = createPageUrl('Home');
+  };
+
+  const isLastSlide = currentSlide === slides.length - 1;
+
+  return (
+    <div className="min-h-screen bg-[#050505] relative overflow-hidden flex flex-col">
+      {/* Mysterious background effects */}
+      <div className="absolute inset-0 bg-gradient-to-b from-amber-950/10 via-transparent to-red-950/10" />
+      <div className="absolute top-1/4 left-1/3 w-[600px] h-[600px] bg-amber-500/5 rounded-full blur-[150px] animate-pulse" />
+      <div className="absolute bottom-1/4 right-1/3 w-[600px] h-[600px] bg-red-500/5 rounded-full blur-[150px] animate-pulse" style={{animationDelay: '1.5s'}} />
+      <div className="absolute inset-0" style={{backgroundImage: 'radial-gradient(circle at 30% 40%, rgba(245,158,11,0.04) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(239,68,68,0.04) 0%, transparent 50%)'}} />
+      
+      <div className="flex-1 relative z-10">
+        <AnimatePresence mode="wait">
+          <OnboardingSlide
+            key={currentSlide}
+            icon={slides[currentSlide].icon}
+            title={slides[currentSlide].title}
+            subtitle={slides[currentSlide].subtitle}
+          >
+            {slides[currentSlide].content}
+          </OnboardingSlide>
+        </AnimatePresence>
+      </div>
+
+      <div className="p-6 space-y-6 relative z-10">
+        <OnboardingDots current={currentSlide} total={slides.length} />
+        
+        <div className="flex justify-center">
+          {isLastSlide ? (
+            <Button
+              onClick={handleStart}
+              disabled={isCompleting}
+              className="w-full max-w-xs bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-black py-7 text-lg rounded-2xl shadow-2xl shadow-amber-500/40 hover:scale-[1.02] transition-all disabled:scale-100"
+            >
+              <Play className="w-5 h-5 mr-2" />
+              {isCompleting ? 'Laden...' : 'Begin het Spel'}
+            </Button>
+          ) : (
+            <Button
+              onClick={handleNext}
+              className="w-full max-w-xs backdrop-blur-xl bg-white/10 hover:bg-white/20 text-white font-bold py-7 text-lg rounded-2xl border border-white/20 shadow-xl hover:shadow-2xl hover:scale-[1.02] transition-all"
+            >
+              Volgende
+              <ChevronRight className="w-5 h-5 ml-2" />
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
