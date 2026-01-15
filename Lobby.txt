@@ -1,0 +1,366 @@
+import React, { useState, useEffect } from 'react';
+import { Button } from "@/components/ui/button";
+import { Copy, Check, Users, Crown, Shield, Skull, Play, UserPlus, ArrowLeft } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import { createPageUrl } from '@/utils';
+import { toast } from 'sonner';
+import InviteFriendsDialog from '@/components/lobby/InviteFriendsDialog';
+
+export default function Lobby() {
+  const [room, setRoom] = useState(null);
+  const [player, setPlayer] = useState(null);
+  const [players, setPlayers] = useState([]);
+  const [copied, setCopied] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    loadLobby();
+    
+    // Poll for updates
+    const interval = setInterval(loadLobby, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const loadLobby = async () => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomId = urlParams.get('roomId');
+    
+    if (!roomId) {
+      window.location.href = createPageUrl('Home');
+      return;
+    }
+
+    const user = await base44.auth.me();
+    const playerData = await base44.entities.Player.filter({ user_email: user.email });
+    
+    if (playerData.length > 0) {
+      setPlayer(playerData[0]);
+    }
+
+    const roomData = await base44.entities.Room.filter({ id: roomId });
+    
+    if (roomData.length === 0) {
+      toast.error('Room niet gevonden');
+      window.location.href = createPageUrl('Home');
+      return;
+    }
+
+    const currentRoom = roomData[0];
+    setRoom(currentRoom);
+
+    // Check if game has started
+    if (currentRoom.status === 'playing') {
+      const games = await base44.entities.Game.filter({ room_id: roomId });
+      if (games.length > 0) {
+        window.location.href = createPageUrl('Game') + '?gameId=' + games[0].id;
+        return;
+      }
+    }
+
+    // Load player details
+    const playerEmails = currentRoom.players?.map(p => p.email) || [];
+    const playerDetails = await Promise.all(
+      playerEmails.map(email => base44.entities.Player.filter({ user_email: email }))
+    );
+    
+    setPlayers(playerDetails.flat());
+    setIsLoading(false);
+  };
+
+  const copyCode = () => {
+    navigator.clipboard.writeText(room.room_code);
+    setCopied(true);
+    toast.success('Code gekopieerd!');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const isHost = player?.user_email === room?.host_email;
+  const canStart = (room?.players?.length || 0) >= 5 && (room?.players?.length || 0) <= 10;
+
+  const startGame = async () => {
+    if (!canStart || !isHost) return;
+    
+    setIsStarting(true);
+
+    // Create game
+    const playerCount = room.players.length;
+    
+    // Determine roles based on player count
+    let collaboratorCount, hasTyrant;
+    if (playerCount === 5 || playerCount === 6) {
+      collaboratorCount = 1;
+      hasTyrant = true;
+    } else if (playerCount === 7 || playerCount === 8) {
+      collaboratorCount = 2;
+      hasTyrant = true;
+    } else {
+      collaboratorCount = 3;
+      hasTyrant = true;
+    }
+
+    // Assign roles
+    const shuffledPlayers = [...room.players].sort(() => Math.random() - 0.5);
+    const gamePlayers = shuffledPlayers.map((p, index) => {
+      let role = 'liberal';
+      if (index === 0 && hasTyrant) {
+        role = 'tyrant';
+      } else if (index > 0 && index <= collaboratorCount) {
+        role = 'collaborator';
+      }
+      return {
+        email: p.email,
+        codename: p.codename,
+        role,
+        is_alive: true,
+        is_president: false,
+        is_chancellor: false
+      };
+    });
+
+    // Create policy deck (6 liberal, 11 collaborator)
+    const deck = [
+      ...Array(6).fill('liberal'),
+      ...Array(11).fill('collaborator')
+    ].sort(() => Math.random() - 0.5);
+
+    // Random first president
+    const firstPresidentIndex = Math.floor(Math.random() * gamePlayers.length);
+    gamePlayers[firstPresidentIndex].is_president = true;
+
+    const game = await base44.entities.Game.create({
+      room_id: room.id,
+      players: gamePlayers,
+      liberal_policies: 0,
+      collaborator_policies: 0,
+      policy_deck: deck,
+      discard_pile: [],
+      current_president_index: firstPresidentIndex,
+      votes: [],
+      failed_elections: 0,
+      game_phase: 'role_reveal',
+      executive_action: 'none',
+      veto_proposed: false,
+      winner: 'none',
+      investigated_players: [],
+      phase_data: {}
+    });
+
+    // Update room status
+    await base44.entities.Room.update(room.id, { status: 'playing' });
+
+    window.location.href = createPageUrl('Game') + '?gameId=' + game.id;
+  };
+
+  const sendFriendRequest = async (targetPlayer) => {
+    if (!player || targetPlayer.user_email === player.user_email) return;
+
+    // Check if already friends
+    const [f1, f2] = await Promise.all([
+      base44.entities.Friendship.filter({ user1_email: player.user_email, user2_email: targetPlayer.user_email }),
+      base44.entities.Friendship.filter({ user1_email: targetPlayer.user_email, user2_email: player.user_email })
+    ]);
+
+    if (f1.length > 0 || f2.length > 0) {
+      toast.info('Jullie zijn al vrienden');
+      return;
+    }
+
+    // Check existing request
+    const existingReq = await base44.entities.FriendRequest.filter({
+      from_email: player.user_email,
+      to_email: targetPlayer.user_email,
+      status: 'pending'
+    });
+
+    if (existingReq.length > 0) {
+      toast.info('Verzoek al verzonden');
+      return;
+    }
+
+    await base44.entities.FriendRequest.create({
+      from_email: player.user_email,
+      from_codename: player.codename,
+      to_email: targetPlayer.user_email,
+      to_codename: targetPlayer.codename,
+      status: 'pending'
+    });
+
+    toast.success('Vriendverzoek verzonden!');
+  };
+
+  const leaveRoom = async () => {
+    if (!room || !player) return;
+
+    const updatedPlayers = room.players.filter(p => p.email !== player.user_email);
+    
+    if (isHost) {
+      // If host leaves, delete the room
+      await base44.entities.Room.delete(room.id);
+    } else {
+      await base44.entities.Room.update(room.id, { players: updatedPlayers });
+    }
+
+    window.location.href = createPageUrl('Home');
+  };
+
+  const getRankColor = (rank) => {
+    const colors = {
+      'Rekruut': 'text-gray-400 border-gray-400/30',
+      'Agent': 'text-green-400 border-green-400/30',
+      'Spion': 'text-blue-400 border-blue-400/30',
+      'Meesterspion': 'text-purple-400 border-purple-400/30',
+      'Schaduwmeester': 'text-amber-400 border-amber-400/30'
+    };
+    return colors[rank] || 'text-gray-400 border-gray-400/30';
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#0a0a0a] via-[#0f0f0f] to-[#0a0a0a] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#050505] relative overflow-hidden">
+      {/* Mysterious background effects */}
+      <div className="absolute inset-0 bg-gradient-to-b from-amber-950/5 via-transparent to-purple-950/5" />
+      <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-amber-500/5 rounded-full blur-[120px] animate-pulse" />
+      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-purple-500/5 rounded-full blur-[120px] animate-pulse" style={{animationDelay: '1.5s'}} />
+      
+      <div className="relative z-10 max-w-2xl mx-auto px-4 py-6">
+        {/* Back Button */}
+        <Button
+          variant="ghost"
+          onClick={leaveRoom}
+          className="text-gray-400 hover:text-white mb-4"
+        >
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Verlaat Room
+        </Button>
+
+        {/* Header */}
+        <div className="text-center mb-8 backdrop-blur-xl bg-black/40 border border-white/10 rounded-3xl p-6 shadow-2xl">
+          <h1 className="text-3xl font-black text-white mb-2 tracking-tight">{room?.room_name}</h1>
+          <p className="text-gray-500 text-sm font-medium">Wacht op spelers...</p>
+        </div>
+
+        {/* Room Code */}
+        <div className="backdrop-blur-xl bg-gradient-to-br from-amber-950/30 to-amber-950/10 border border-amber-500/30 rounded-3xl p-8 mb-8 shadow-2xl shadow-amber-500/20 relative overflow-hidden">
+          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent" />
+          <p className="text-amber-500/70 text-xs text-center mb-4 font-semibold tracking-wider uppercase">Room Code</p>
+          <div className="flex items-center justify-center gap-3">
+            <span className="text-4xl font-mono font-black tracking-[0.4em] text-amber-500 drop-shadow-lg">
+              {room?.room_code}
+            </span>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={copyCode}
+                className="text-gray-400 hover:text-amber-500 backdrop-blur-xl bg-black/40 border border-white/10 rounded-xl hover:shadow-lg hover:shadow-amber-500/20 transition-all"
+              >
+                {copied ? <Check className="w-5 h-5 text-green-500" /> : <Copy className="w-5 h-5" />}
+              </Button>
+              <InviteFriendsDialog room={room} player={player} />
+            </div>
+          </div>
+        </div>
+
+        {/* Players */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-gray-400" />
+              <span className="text-gray-400 text-sm">
+                Spelers ({room?.players?.length || 0}/10)
+              </span>
+            </div>
+            {(room?.players?.length || 0) < 5 && (
+              <span className="text-amber-500 text-xs">Min. 5 spelers nodig</span>
+            )}
+          </div>
+
+          <div className="grid gap-4">
+            {players.map((p, index) => (
+              <div
+                key={p.id}
+                className="backdrop-blur-xl bg-black/30 border border-white/10 rounded-2xl p-5 flex items-center justify-between shadow-xl hover:shadow-2xl hover:scale-[1.01] transition-all group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-black shadow-lg relative overflow-hidden ${
+                    room?.players?.[index]?.email === room?.host_email 
+                      ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-black border-2 border-amber-400/50 shadow-amber-500/50' 
+                      : 'bg-gradient-to-br from-white/10 to-white/5 text-white border border-white/20'
+                  }`}>
+                    <span className="relative z-10">{p.codename?.charAt(0)?.toUpperCase()}</span>
+                    {room?.players?.[index]?.email === room?.host_email && (
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-white font-medium">{p.codename}</span>
+                      {room?.players?.[index]?.email === room?.host_email && (
+                        <Crown className="w-4 h-4 text-amber-500" />
+                      )}
+                    </div>
+                    <div className={`text-xs ${getRankColor(p.rank)}`}>
+                      {p.rank}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <div className="flex gap-3 text-xs">
+                    <div className="text-center">
+                      <Shield className="w-4 h-4 text-blue-400 mx-auto mb-1" />
+                      <span className="text-white">{p.wins_liberal || 0}</span>
+                    </div>
+                    <div className="text-center">
+                      <Skull className="w-4 h-4 text-red-400 mx-auto mb-1" />
+                      <span className="text-white">{p.wins_collaborator || 0}</span>
+                    </div>
+                  </div>
+                  
+                  {p.user_email !== player?.user_email && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => sendFriendRequest(p)}
+                      className="text-gray-500 hover:text-amber-500"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Start Game Button (Host Only) */}
+        {isHost && (
+          <Button
+            onClick={startGame}
+            disabled={!canStart || isStarting}
+            className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-black py-7 text-lg rounded-2xl shadow-2xl shadow-amber-500/40 disabled:opacity-50 hover:scale-[1.02] transition-all disabled:scale-100"
+          >
+            <Play className="w-5 h-5 mr-2" />
+            {isStarting ? 'Starten...' : 'Commence Operation'}
+          </Button>
+        )}
+
+        {!isHost && (
+          <div className="backdrop-blur-xl bg-black/40 border border-white/10 rounded-2xl p-6 text-center shadow-xl">
+            <p className="text-gray-400 text-sm font-medium">
+              Wacht tot de host het spel start...
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

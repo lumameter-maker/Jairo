@@ -1,0 +1,139 @@
+import React, { useState, useEffect } from 'react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DoorOpen, Building2, LogIn, Users } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import { createPageUrl } from '@/utils';
+import JoinTab from '@/components/home/JoinTab';
+import CreateRoomTab from '@/components/home/CreateRoomTab';
+import SignInTab from '@/components/home/SignInTab';
+import FriendTab from '@/components/home/FriendTab';
+
+export default function Home() {
+  const [user, setUser] = useState(null);
+  const [player, setPlayer] = useState(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Check onboarding
+    const onboardingCompleted = localStorage.getItem('onboarding_completed');
+    if (!onboardingCompleted) {
+      window.location.href = createPageUrl('Onboarding');
+      return;
+    }
+
+    loadUser();
+  }, []);
+
+  const loadUser = async () => {
+    const authenticated = await base44.auth.isAuthenticated();
+    setIsLoggedIn(authenticated);
+
+    if (authenticated) {
+      const currentUser = await base44.auth.me();
+      setUser(currentUser);
+
+      // Find player profile
+      const players = await base44.entities.Player.filter({ 
+        user_email: currentUser.email 
+      });
+      
+      if (players.length > 0) {
+        setPlayer(players[0]);
+      }
+    }
+
+    setIsLoading(false);
+  };
+
+  const handlePlayerCreated = (newPlayer) => {
+    setPlayer(newPlayer);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#0a0a0a] via-[#0f0f0f] to-[#0a0a0a] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#050505] relative overflow-hidden">
+      {/* Mysterious background effects */}
+      <div className="absolute inset-0 bg-gradient-to-b from-amber-950/10 via-transparent to-red-950/10" />
+      <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-amber-500/5 rounded-full blur-[120px] animate-pulse" />
+      <div className="absolute bottom-0 right-1/3 w-[500px] h-[500px] bg-red-500/5 rounded-full blur-[120px] animate-pulse" style={{animationDelay: '1.5s'}} />
+      <div className="absolute inset-0" style={{backgroundImage: 'radial-gradient(circle at 20% 30%, rgba(245,158,11,0.03) 0%, transparent 50%), radial-gradient(circle at 80% 70%, rgba(239,68,68,0.03) 0%, transparent 50%)'}} />
+      
+      <div className="relative z-10 max-w-md mx-auto px-4 py-8">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <h1 className="text-5xl md:text-6xl font-black text-white tracking-tight mb-3 drop-shadow-2xl">
+            De Zwarte Hand
+          </h1>
+          <p className="text-amber-500/90 text-sm italic tracking-wide font-medium">
+            Trust no one. The enemy is among us.
+          </p>
+        </div>
+
+        {/* Tabs */}
+        <Tabs defaultValue="join" className="w-full">
+          <TabsList className="w-full grid grid-cols-4 backdrop-blur-xl bg-black/40 border border-white/10 rounded-2xl p-1.5 mb-6 shadow-2xl">
+            <TabsTrigger 
+              value="join" 
+              className="data-[state=active]:bg-gradient-to-br data-[state=active]:from-amber-500 data-[state=active]:to-amber-600 data-[state=active]:text-black data-[state=active]:shadow-lg data-[state=active]:shadow-amber-500/30 rounded-xl py-3.5 text-gray-500 text-xs font-bold transition-all hover:text-gray-300 flex items-center justify-center gap-1.5"
+            >
+              <DoorOpen className="w-4 h-4" />
+              <span className="text-[10px] sm:text-xs">Join</span>
+            </TabsTrigger>
+            <TabsTrigger 
+              value="create" 
+              className="data-[state=active]:bg-gradient-to-br data-[state=active]:from-amber-500 data-[state=active]:to-amber-600 data-[state=active]:text-black data-[state=active]:shadow-lg data-[state=active]:shadow-amber-500/30 rounded-xl py-3.5 text-gray-500 text-xs font-bold transition-all hover:text-gray-300 flex items-center justify-center gap-1.5"
+            >
+              <Building2 className="w-4 h-4" />
+              <span className="text-[10px] sm:text-xs">Create</span>
+            </TabsTrigger>
+            <TabsTrigger 
+              value="signin" 
+              className="data-[state=active]:bg-gradient-to-br data-[state=active]:from-amber-500 data-[state=active]:to-amber-600 data-[state=active]:text-black data-[state=active]:shadow-lg data-[state=active]:shadow-amber-500/30 rounded-xl py-3.5 text-gray-500 text-xs font-bold transition-all hover:text-gray-300 flex items-center justify-center gap-1.5"
+            >
+              <LogIn className="w-4 h-4" />
+              <span className="text-[10px] sm:text-xs">Profile</span>
+            </TabsTrigger>
+            <TabsTrigger 
+              value="friends" 
+              className="data-[state=active]:bg-gradient-to-br data-[state=active]:from-amber-500 data-[state=active]:to-amber-600 data-[state=active]:text-black data-[state=active]:shadow-lg data-[state=active]:shadow-amber-500/30 rounded-xl py-3.5 text-gray-500 text-xs font-bold transition-all hover:text-gray-300 flex items-center justify-center gap-1.5"
+            >
+              <Users className="w-4 h-4" />
+              <span className="text-[10px] sm:text-xs">Friend</span>
+            </TabsTrigger>
+          </TabsList>
+
+          <div className="backdrop-blur-xl bg-black/40 border border-white/10 rounded-3xl p-6 shadow-2xl">
+            <TabsContent value="join" className="mt-0">
+              <JoinTab player={player} isLoggedIn={isLoggedIn} />
+            </TabsContent>
+            
+            <TabsContent value="create" className="mt-0">
+              <CreateRoomTab player={player} isLoggedIn={isLoggedIn} />
+            </TabsContent>
+            
+            <TabsContent value="signin" className="mt-0">
+              <SignInTab 
+                user={user} 
+                player={player} 
+                isLoggedIn={isLoggedIn} 
+                onPlayerCreated={handlePlayerCreated}
+              />
+            </TabsContent>
+            
+            <TabsContent value="friends" className="mt-0">
+              <FriendTab player={player} isLoggedIn={isLoggedIn} />
+            </TabsContent>
+          </div>
+        </Tabs>
+      </div>
+    </div>
+  );
+}
